@@ -204,7 +204,7 @@ fn tls_config(settings: &LdapSettings) -> Result<Arc<rustls::ClientConfig>, Stri
                 .map_err(|e| format!("{}: {e}", settings.ca_file.display()))?;
         }
     }
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = crate::tls::provider();
     let config = rustls::ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
         .map_err(|e| e.to_string())?

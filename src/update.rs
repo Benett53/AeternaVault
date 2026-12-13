@@ -248,8 +248,9 @@ fn now() -> u64 {
         .unwrap_or(0)
 }
 
-fn agent() -> ureq::Agent {
+pub(crate) fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
+        .tls_config(crate::tls::client())
         .timeout_connect(Some(Duration::from_secs(15)))
         .timeout_recv_response(Some(Duration::from_secs(30)))
         .user_agent(concat!("AeternaVault/", env!("CARGO_PKG_VERSION")))

@@ -79,7 +79,7 @@ jobs:
           }
 
       - name: Install cargo-cyclonedx
-        uses: taiki-e/install-action@1919c4a95903d2c33e4a221102edca87309fc14b # v2
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2
         with:
           tool: cargo-cyclonedx@0.5.9
 
@@ -124,7 +124,7 @@ jobs:
 
       # Known vulnerabilities in dependencies (RustSec) fail the build.
       - name: Install cargo-audit
-        uses: taiki-e/install-action@1919c4a95903d2c33e4a221102edca87309fc14b # v2
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2
         with:
           tool: cargo-audit@0.22.2
 
@@ -137,7 +137,7 @@ jobs:
           pwsh -NoProfile -File powershell/tests/smoke.ps1 -Cli target/debug/aeternavault-cli
 
       - name: Install cargo-deb
-        uses: taiki-e/install-action@1919c4a95903d2c33e4a221102edca87309fc14b # v2
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2
         with:
           tool: cargo-deb@3.8.0
 

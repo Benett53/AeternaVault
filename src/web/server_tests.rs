@@ -441,7 +441,7 @@ fn https_with_own_certificate_files() {
     for cert in rustls::pki_types::CertificateDer::pem_file_iter(&cert_file).unwrap() {
         roots.add(cert.unwrap()).unwrap();
     }
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = crate::tls::provider();
     let config = rustls::ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
         .unwrap()

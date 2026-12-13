@@ -22,5 +22,6 @@ pub mod notify;
 pub mod paths;
 pub mod platform;
 pub mod state;
+mod tls;
 pub mod update;
 pub mod web;

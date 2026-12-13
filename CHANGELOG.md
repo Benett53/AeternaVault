@@ -2,6 +2,13 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Security
+
+- Dependencies with known vulnerabilities updated: `lettre` 0.11.26 (e-mail notifications: STARTTLS response injection, SMTP command and header injection, denial of service), `serde_json` 1.0.157, `url` 2.5.9 and `cookie` 0.18.4 (RustSec).
+- Other dependencies updated, including replacements for yanked versions of `serde` and `pin-project-lite`.
+
 ## [0.17.0] - 2026-11-16
 
 ### Security

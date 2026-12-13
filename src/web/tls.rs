@@ -28,7 +28,7 @@ pub fn server_config(settings: &WebSettings) -> Result<Option<Arc<rustls::Server
     let Some((cert_file, key_file)) = files(settings) else {
         return Ok(None);
     };
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = crate::tls::provider();
     let resolver = Reloading::new(cert_file, key_file, provider.clone())?;
     let config = rustls::ServerConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
@@ -261,7 +261,7 @@ pub(crate) mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (cert, key) = (dir.path().join("cert.pem"), dir.path().join("key.pem"));
         test_certificate(&cert, &key);
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let provider = crate::tls::provider();
         let reloading = Reloading::new(cert.clone(), key.clone(), provider).unwrap();
         let first = reloading.current(Duration::ZERO).cert[0].clone();
         assert_eq!(

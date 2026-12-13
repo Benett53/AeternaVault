@@ -850,8 +850,9 @@ pub fn test_message(lang: Lang) -> Message {
 // Sending
 // ---------------------------------------------------------------------------
 
-fn agent() -> ureq::Agent {
+pub(crate) fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
+        .tls_config(crate::tls::client())
         .timeout_connect(Some(Duration::from_secs(15)))
         .timeout_recv_response(Some(Duration::from_secs(30)))
         .http_status_as_error(true)
