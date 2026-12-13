@@ -79,9 +79,8 @@ jobs:
           }
 
       - name: Install cargo-cyclonedx
-        uses: taiki-e/install-action@1919c4a95903d2c33e4a221102edca87309fc14b # v2
-        with:
-          tool: cargo-cyclonedx@0.5.9
+        # Built from source: the Windows runner has no unzip for the prebuilt archive.
+        run: cargo install cargo-cyclonedx --version 0.5.9 --locked
 
       # Software bill of materials: every crate that went into the programs.
       - name: SBOM
