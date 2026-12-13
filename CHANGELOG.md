@@ -4,6 +4,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 ## [Unreleased]
 
+## [0.17.1] - 2026-12-13
+
 ### Security
 
 - Dependencies with known vulnerabilities updated: `lettre` 0.11.26 (e-mail notifications: STARTTLS response injection, SMTP command and header injection, denial of service), `serde_json` 1.0.157, `url` 2.5.9 and `cookie` 0.18.4 (RustSec).
