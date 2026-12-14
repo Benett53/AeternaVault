@@ -40,6 +40,81 @@ fn systemctl(args: &[&str]) -> io::Result<()> {
     }
 }
 
+/// Both units only act while the program is there: uninstalling a package
+/// cannot remove files from a user's home, so they stay behind and do nothing.
+fn condition(cli: &str) -> String {
+    format!("ConditionFileIsExecutable={}\n", cli.replace('%', "%%"))
+}
+
+fn service_unit(cli: &Path) -> String {
+    let cli = cli.display().to_string();
+    format!(
+        "[Unit]\nDescription=AeternaVault backup jobs\n{}\n[Service]\nType=oneshot\nExecStart=\"{cli}\" jobs run-due\nNice=10\nIOSchedulingClass=idle\n",
+        condition(&cli)
+    )
+}
+
+fn timer_unit(cli: &Path, every_minutes: u32) -> String {
+    format!(
+        "[Unit]\nDescription=Run due AeternaVault backup jobs\n{}\n[Timer]\nOnBootSec=3min\nOnUnitActiveSec={}min\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n",
+        condition(&cli.display().to_string()),
+        every_minutes.max(1)
+    )
+}
+
+/// The program a service unit of this application starts.
+fn unit_program(service: &str) -> Option<&str> {
+    let line = service
+        .lines()
+        .find_map(|l| l.strip_prefix("ExecStart=\""))?;
+    line.split_once('"').map(|(program, _)| program)
+}
+
+/// `unit` with the condition added, if it has none yet.
+fn with_condition(unit: &str, cli: &str) -> Option<String> {
+    if unit.contains("ConditionFileIsExecutable=") {
+        return None;
+    }
+    let at = unit.find("\nDescription=")? + 1;
+    let end = at + unit[at..].find('\n')? + 1;
+    Some(format!(
+        "{}{}{}",
+        &unit[..end],
+        condition(cli),
+        &unit[end..]
+    ))
+}
+
+/// Adds the condition to units written by earlier versions. Debug builds
+/// leave the units of the installed program alone.
+pub fn upgrade() {
+    if cfg!(any(debug_assertions, test)) || !supported() || !super::system_changes_allowed() {
+        return;
+    }
+    let Some(dir) = unit_dir() else {
+        return;
+    };
+    let path = |ext: &str| dir.join(format!("{UNIT}.{ext}"));
+    let Ok(service) = std::fs::read_to_string(path("service")) else {
+        return;
+    };
+    let Some(cli) = unit_program(&service).map(str::to_string) else {
+        return;
+    };
+    let mut changed = false;
+    for ext in ["service", "timer"] {
+        let file = path(ext);
+        if let Ok(unit) = std::fs::read_to_string(&file)
+            && let Some(new) = with_condition(&unit, &cli)
+        {
+            changed |= std::fs::write(&file, new).is_ok();
+        }
+    }
+    if changed {
+        let _ = systemctl(&["daemon-reload"]);
+    }
+}
+
 /// Writes and starts the timer. `every_minutes` is how often due jobs are checked.
 pub fn install(cli: &Path, every_minutes: u32) -> io::Result<PathBuf> {
     if !super::system_changes_allowed() {
@@ -49,16 +124,11 @@ pub fn install(cli: &Path, every_minutes: u32) -> io::Result<PathBuf> {
     }
     let dir = unit_dir().ok_or_else(|| io::Error::other("no home folder"))?;
     std::fs::create_dir_all(&dir)?;
-    let service = format!(
-        "[Unit]\nDescription=AeternaVault backup jobs\n\n[Service]\nType=oneshot\nExecStart=\"{}\" jobs run-due\nNice=10\nIOSchedulingClass=idle\n",
-        cli.display()
-    );
-    let timer = format!(
-        "[Unit]\nDescription=Run due AeternaVault backup jobs\n\n[Timer]\nOnBootSec=3min\nOnUnitActiveSec={}min\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n",
-        every_minutes.max(1)
-    );
-    std::fs::write(dir.join(format!("{UNIT}.service")), service)?;
-    std::fs::write(dir.join(format!("{UNIT}.timer")), timer)?;
+    std::fs::write(dir.join(format!("{UNIT}.service")), service_unit(cli))?;
+    std::fs::write(
+        dir.join(format!("{UNIT}.timer")),
+        timer_unit(cli, every_minutes),
+    )?;
     systemctl(&["daemon-reload"])?;
     systemctl(&["enable", "--now", &format!("{UNIT}.timer")])?;
     tracing::info!("systemd timer for backup jobs installed");
@@ -84,4 +154,30 @@ pub fn remove() -> io::Result<()> {
     let _ = systemctl(&["daemon-reload"]);
     tracing::info!("systemd timer for backup jobs removed");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn units_do_nothing_once_the_program_is_gone() {
+        let cli = Path::new("/usr/bin/aeternavault-cli");
+        for unit in [service_unit(cli), timer_unit(cli, 5)] {
+            assert!(unit.contains("\nConditionFileIsExecutable=/usr/bin/aeternavault-cli\n"));
+        }
+        assert_eq!(
+            unit_program(&service_unit(cli)),
+            Some("/usr/bin/aeternavault-cli")
+        );
+    }
+
+    #[test]
+    fn older_units_get_the_condition_once() {
+        let old =
+            "[Unit]\nDescription=Run due AeternaVault backup jobs\n\n[Timer]\nOnBootSec=3min\n";
+        let new = with_condition(old, "/opt/50%/cli").unwrap();
+        assert!(new.contains("jobs\nConditionFileIsExecutable=/opt/50%%/cli\n\n[Timer]"));
+        assert_eq!(with_condition(&new, "/opt/50%/cli"), None);
+    }
 }

@@ -4,6 +4,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 ## [Unreleased]
 
+### Changed
+
+- Debug and test builds list the personal folders of a new configuration switched off, unless `AETERNAVAULT_PROFILE_ROOT` or `AETERNAVAULT_REAL_SOURCES=1` is set. Release builds are unchanged.
+
+### Fixed
+
+- Linux: the background timer does nothing once the program is uninstalled, so removing the `.deb` without `system cleanup` no longer leaves a failing service behind. Existing timers are updated at their next run.
+
 ## [0.17.2] - 2026-12-14
 
 ### Security

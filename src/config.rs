@@ -796,6 +796,17 @@ impl Default for Config {
     }
 }
 
+/// Whether the personal folders of a new configuration are switched on. Debug
+/// and test builds only list them, so a trial run never copies real files by
+/// itself; a fake profile (`AETERNAVAULT_PROFILE_ROOT`) or
+/// `AETERNAVAULT_REAL_SOURCES=1` says it is meant.
+fn back_up_by_default() -> bool {
+    let set = |name: &str| std::env::var_os(name).is_some_and(|value| !value.is_empty());
+    !cfg!(any(debug_assertions, test))
+        || set("AETERNAVAULT_PROFILE_ROOT")
+        || std::env::var_os("AETERNAVAULT_REAL_SOURCES").is_some_and(|value| value == "1")
+}
+
 pub fn default_excludes() -> Vec<String> {
     [
         "Thumbs.db",
@@ -847,7 +858,9 @@ impl Config {
         for (token, en, de_name, enabled) in candidates {
             if let Some(path) = known.get(token).filter(|p| p.is_dir()) {
                 let name = if de { de_name } else { en };
-                config.sources.push(Source::new(name, path, enabled));
+                config
+                    .sources
+                    .push(Source::new(name, path, enabled && back_up_by_default()));
             }
         }
         config

@@ -92,7 +92,7 @@ The key remembered on a computer (DPAPI on Windows, owner-only file on Linux) is
 | Default destination | fixed drive with the most free space other than the system drive, else `%USERPROFILE%\AeternaVault` | largest mounted data partition other than `/`, else `~/AeternaVault` |
 | Install | Inno Setup (`installer/windows`) | `.deb` via cargo-deb, tarball with `install.sh` |
 
-Environment variables for tests and demos: `AETERNAVAULT_HOME` (all own files in one folder), `AETERNAVAULT_PROFILE_ROOT` (fake user profile; also blocks every system change), `AETERNAVAULT_LOG=debug`.
+Environment variables for tests and demos: `AETERNAVAULT_HOME` (all own files in one folder), `AETERNAVAULT_PROFILE_ROOT` (fake user profile; also blocks every system change), `AETERNAVAULT_REAL_SOURCES=1` (debug builds switch the personal folders of a new configuration off otherwise), `AETERNAVAULT_LOG=debug`.
 
 ## Main dependencies
 

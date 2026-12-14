@@ -106,6 +106,8 @@ aeternavault-cli system cleanup           # removes the background timer
 sudo apt remove aeternavault              # or: ./install.sh --uninstall [--purge]
 ```
 
+Removing the package without `system cleanup` leaves the two unit files in `~/.config/systemd/user`; they do nothing without the program.
+
 ## Reference
 
 `aeternavault-cli --help` lists all commands, `aeternavault-cli <command> --help` their options.

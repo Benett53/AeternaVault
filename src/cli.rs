@@ -2317,6 +2317,7 @@ fn job(ctx: &mut Ctx, command: JobCommand) -> anyhow::Result<Outcome> {
             } else {
                 None
             };
+            platform::systemd::upgrade();
             let runs = automatic::run_due(&ctx.paths, &ctx.config, key, boot_time());
             let failed = runs.iter().any(|r| !r.outcome.is_success());
             ctx.print(&runs, || {
