@@ -4,6 +4,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 ## [Unreleased]
 
+## [0.17.2] - 2026-12-14
+
 ### Security
 
 - Backup: a link or pipe put where a file was after the preview is no longer followed or read.
