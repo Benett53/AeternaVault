@@ -215,13 +215,13 @@ fn open_source(path: &Path) -> io::Result<File> {
         const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
         options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
     }
-    let file = options.open(path).map_err(|err| {
-        #[cfg(unix)]
-        if err.raw_os_error() == Some(libc::ELOOP) {
-            return io::Error::other("it is a link now; links are not followed");
-        }
-        err
-    })?;
+    let opened = options.open(path);
+    #[cfg(unix)]
+    let opened = opened.map_err(|err| match err.raw_os_error() {
+        Some(libc::ELOOP) => io::Error::other("it is a link now; links are not followed"),
+        _ => err,
+    });
+    let file = opened?;
     let meta = file.metadata()?;
     if !meta.is_file() {
         return Err(io::Error::other("not a file any more"));
