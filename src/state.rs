@@ -10,7 +10,8 @@ use serde::{Deserialize, Serialize};
 
 pub const STATE_FILE: &str = "state.json";
 
-/// The window and the background service both update the file.
+/// The window and the background service both update the file. Other
+/// processes (timer, command line) are kept out by a lock file next to it.
 static WRITE_LOCK: Mutex<()> = Mutex::new(());
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -161,6 +162,9 @@ impl State {
     /// from the window and the background service do not overwrite each other.
     pub fn update(config_file: &Path, change: impl FnOnce(&mut State)) -> State {
         let _guard = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let lock = Self::path(config_file).with_extension("json.lock");
+        let _file_lock = crate::platform::FileLock::acquire(&lock)
+            .inspect_err(|err| tracing::warn!("state could not be locked: {err}"));
         let mut state = Self::load(config_file);
         change(&mut state);
         state.write(config_file);
@@ -174,7 +178,8 @@ impl State {
         }
         match serde_json::to_vec_pretty(self) {
             Ok(bytes) => {
-                let tmp = path.with_extension("json.tmp");
+                // A name of its own, also if the lock could not be taken.
+                let tmp = path.with_extension(format!("json.{}.tmp", std::process::id()));
                 let result =
                     std::fs::write(&tmp, bytes).and_then(|()| std::fs::rename(&tmp, &path));
                 if let Err(err) = result {
@@ -201,4 +206,36 @@ pub fn key_dir(config_file: &Path) -> PathBuf {
         .parent()
         .map(|p| p.join("keys"))
         .unwrap_or_else(|| PathBuf::from("keys"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    /// Another process holding the lock file makes `update` wait, so it reads
+    /// what that process wrote.
+    #[test]
+    fn update_waits_for_the_lock_of_another_process() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = dir.path().join("config.toml");
+        let lock = State::path(&config).with_extension("json.lock");
+        let held = crate::platform::FileLock::acquire(&lock).unwrap();
+        let other = config.clone();
+        let update = std::thread::spawn(move || {
+            State::update(&other, |state| state.update_notified = Some("mine".into()))
+        });
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(!update.is_finished(), "updated without the lock");
+        // What the holder of the lock writes meanwhile is not lost.
+        let theirs = State {
+            task_executable: Some(PathBuf::from("theirs")),
+            ..State::default()
+        };
+        theirs.write(&config);
+        drop(held);
+        let state = update.join().unwrap();
+        assert_eq!(state.task_executable, Some(PathBuf::from("theirs")));
+        assert_eq!(state.update_notified.as_deref(), Some("mine"));
+    }
 }

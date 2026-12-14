@@ -37,6 +37,7 @@ impl Env {
             .env("AETERNAVAULT_HOME", self.path("home"))
             .env("AETERNAVAULT_PROFILE_ROOT", self.path("profile"))
             .env_remove("AETERNAVAULT_PASSPHRASE")
+            .env_remove("AETERNAVAULT_NOTIFY_TOKEN")
             .stdin(Stdio::null());
         command
     }
@@ -402,4 +403,20 @@ fn notification_names_the_destination_of_the_job() {
         message["message"].as_str().unwrap(),
         format!("to {}", own.display())
     );
+}
+
+/// The token of a channel does not have to be on the command line.
+#[test]
+fn notification_token_from_the_environment_or_standard_input() {
+    let env = Env::new();
+    let add = ["notify", "add", "--kind", "telegram", "--chat-id", "1"];
+    let mut from_env = env.command(&add);
+    from_env.env("AETERNAVAULT_NOTIFY_TOKEN", "token-from-env");
+    assert_success(&add, &from_env.output().unwrap());
+    let output = env.run_with_secret(&add, "token-from-stdin");
+    assert_success(&add, &output);
+
+    let config = fs::read_to_string(env.path("home").join("config.toml")).unwrap();
+    assert!(config.contains("token-from-env"), "{config}");
+    assert!(config.contains("token-from-stdin"), "{config}");
 }

@@ -51,10 +51,7 @@ pub fn to_remove(snapshots: &[SnapshotInfo], policy: &Retention, computer: &str)
     // Backups of one job must not push out the only backup of a folder that
     // another job backs up less often: the newest backup of every folder
     // stays, and the newest one of it without unreadable files.
-    keep.extend(newest_per_folder(usable.iter().copied()));
-    keep.extend(newest_per_folder(
-        usable.iter().copied().filter(|s| is_complete(s)),
-    ));
+    keep.extend(newest_of_each_folder(&usable, &HashSet::new()));
 
     own.into_iter()
         .filter(|s| !keep.contains(&s.qualified_id()))
@@ -69,24 +66,43 @@ pub fn to_remove(snapshots: &[SnapshotInfo], policy: &Retention, computer: &str)
         .collect()
 }
 
-/// Of `backups` (newest first): for every backed-up folder, the first backup
-/// that contains it.
-fn newest_per_folder<'a>(backups: impl Iterator<Item = &'a SnapshotInfo>) -> HashSet<String> {
-    let mut seen: HashSet<String> = HashSet::new();
-    let mut newest = HashSet::new();
-    for snapshot in backups {
-        let folders = snapshot
-            .parts()
-            .filter_map(|p| p.header.as_ref())
-            .flat_map(|h| h.sources.iter());
-        let mut first = false;
-        for folder in folders {
+/// The folders a backup contains, comparable between backups.
+fn folders(snapshot: &SnapshotInfo) -> impl Iterator<Item = String> + '_ {
+    snapshot
+        .parts()
+        .filter_map(|p| p.header.as_ref())
+        .flat_map(|h| h.sources.iter())
+        .map(|folder| {
             let path = folder.path.to_string_lossy();
-            first |= seen.insert(if cfg!(windows) {
+            if cfg!(windows) {
                 path.to_lowercase()
             } else {
                 path.into_owned()
-            });
+            }
+        })
+}
+
+/// Of `backups` (newest first): for every folder not in `except`, the newest
+/// backup that contains it and the newest one without unreadable files.
+fn newest_of_each_folder(backups: &[&SnapshotInfo], except: &HashSet<String>) -> HashSet<String> {
+    let mut newest = newest_per_folder(backups.iter().copied(), except);
+    newest.extend(newest_per_folder(
+        backups.iter().copied().filter(|s| is_complete(s)),
+        except,
+    ));
+    newest
+}
+
+fn newest_per_folder<'a>(
+    backups: impl Iterator<Item = &'a SnapshotInfo>,
+    except: &HashSet<String>,
+) -> HashSet<String> {
+    let mut seen = except.clone();
+    let mut newest = HashSet::new();
+    for snapshot in backups {
+        let mut first = false;
+        for folder in folders(snapshot) {
+            first |= seen.insert(folder);
         }
         if first {
             newest.insert(snapshot.qualified_id());
@@ -165,12 +181,25 @@ pub fn forecast(
     usable.sort_by_key(|(_, t)| std::cmp::Reverse(*t));
     let existing: HashSet<String> = usable.iter().map(|(id, _)| id.clone()).collect();
 
+    // Future backups are assumed to contain the folders of the newest one. The
+    // newest backup of any other folder stays, so it gets no removal date.
+    let mut remaining: Vec<&SnapshotInfo> = snapshots
+        .iter()
+        .filter(|s| existing.contains(&s.qualified_id()))
+        .collect();
+    remaining.sort_by_key(|s| std::cmp::Reverse(s.header.as_ref().map(|h| h.started_at)));
+    let repeated = remaining
+        .first()
+        .map(|s| folders(s).collect())
+        .unwrap_or_default();
+    let protected = newest_of_each_folder(&remaining, &repeated);
+
     let mut removed_at: std::collections::HashMap<String, DateTime<Utc>> = Default::default();
     for (n, at) in future.iter().enumerate() {
         usable.insert(0, (format!(":future-{n}"), *at));
         let keep = kept(&usable, policy);
         usable.retain(|(id, _)| {
-            let stays = keep.contains(id);
+            let stays = keep.contains(id) || protected.contains(id);
             if !stays && existing.contains(id) {
                 removed_at.insert(id.clone(), *at);
             }
@@ -382,5 +411,13 @@ mod tests {
             removed,
             vec!["s002".to_string(), "s004".to_string(), "s005".to_string()]
         );
+
+        // The forecast gives the protected backup no removal date: the future
+        // backups assumed here are those of the other folder.
+        let start = Utc.with_ymd_and_hms(2026, 9, 16, 12, 0, 0).unwrap();
+        let future: Vec<_> = (0..5).map(|d| start + Duration::days(d)).collect();
+        let plan = forecast(&all, &strict, "PC", &future);
+        assert_eq!(plan[0].1, Removal::After(future[0]));
+        assert_eq!(plan[2].1, Removal::NotWithin);
     }
 }

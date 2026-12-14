@@ -33,6 +33,8 @@ use crate::platform::{self, apps::Catalog, known_paths::KnownPaths};
 use crate::state::{self, AutomaticOutcome, State};
 
 pub const PASSPHRASE_ENV: &str = automatic::PASSPHRASE_ENV;
+/// Token of a new notification channel, so it stays out of the process list.
+const NOTIFY_TOKEN_ENV: &str = "AETERNAVAULT_NOTIFY_TOKEN";
 
 #[derive(Parser, Debug)]
 #[command(
@@ -486,6 +488,8 @@ pub struct ChannelArgs {
     #[arg(long)]
     url: Option<String>,
     /// Telegram bot token, ntfy/Gotify token, or bearer token for webhooks.
+    /// Visible in the process list; better: the variable
+    /// `AETERNAVAULT_NOTIFY_TOKEN`, or standard input with `--passphrase-stdin`.
     #[arg(long)]
     token: Option<String>,
     /// Telegram chat id.
@@ -3058,11 +3062,15 @@ fn notify_command(ctx: &mut Ctx, command: NotifyCommand) -> anyhow::Result<Outco
             } else if channel.smtp_security == notify::SmtpSecurity::Tls {
                 channel.smtp_port = 465;
             }
-            if channel.kind == ChannelKind::Email
-                && channel.smtp_password.is_empty()
-                && ctx.secret_stdin
-            {
-                channel.smtp_password = ctx.secret("SMTP password: ").unwrap_or_default();
+            if channel.kind == ChannelKind::Email {
+                if channel.smtp_password.is_empty() && ctx.secret_stdin {
+                    channel.smtp_password = ctx.secret("SMTP password: ").unwrap_or_default();
+                }
+            } else if channel.token.is_empty() {
+                channel.token = std::env::var(NOTIFY_TOKEN_ENV).unwrap_or_default();
+                if channel.token.is_empty() && ctx.secret_stdin {
+                    channel.token = ctx.secret("Token: ").unwrap_or_default();
+                }
             }
             let label = channel.label();
             ctx.config.notifications.channels.push(channel);

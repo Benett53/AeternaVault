@@ -1148,6 +1148,10 @@ fn move_onto_damaged_content_keeps_the_backup() {
     config.encryption.enabled = true;
     let other = tmp.path().join("Other place");
     let first = run(&plan(&config, Some(&key)), Some(&key));
+    // The same content once more, made while the first is still here, so the
+    // two have different names.
+    let second = run(&plan(&config, Some(&key)), Some(&key));
+    assert_ne!(first.header.id, second.header.id);
     let listed = snapshots::list(&config.destination, Some(&key)).unwrap();
     let snapshot = listed.iter().find(|s| s.id == first.header.id).unwrap();
     super::manage::transfer(
@@ -1159,15 +1163,14 @@ fn move_onto_damaged_content_keeps_the_backup() {
     )
     .unwrap();
 
-    // The same content once more, while the copy at the new place is damaged.
-    std::thread::sleep(std::time::Duration::from_millis(1100));
-    let second = run(&plan(&config, Some(&key)), Some(&key));
+    // The content at the new place gets damaged.
     for blob in list_all_files(&vault::vault_dir(&other).join(vault::BLOB_DIR)) {
         let mut bytes = fs::read(&blob).unwrap();
         let last = bytes.len() - 1;
         bytes[last] ^= 0x55;
         fs::write(&blob, bytes).unwrap();
     }
+    let before = list_all_files(&other);
     let listed = snapshots::list(&config.destination, Some(&key)).unwrap();
     let snapshot = listed.iter().find(|s| s.id == second.header.id).unwrap();
     let moved = super::manage::transfer(
@@ -1177,7 +1180,11 @@ fn move_onto_damaged_content_keeps_the_backup() {
         &CancelToken::default(),
         &mut quiet(),
     );
-    assert!(moved.is_err());
+    let error = format!("{:?}", moved.expect_err("the copy is damaged"));
+    assert!(error.contains("not complete"), "{error}");
+    // What the failed move wrote is gone; what was there before stays.
+    assert_eq!(list_all_files(&other), before);
+    assert!(!other.join(&second.header.id).exists());
     let still_here = snapshots::list(&config.destination, Some(&key)).unwrap();
     let kept = still_here
         .iter()
@@ -1896,4 +1903,85 @@ fn check_tells_unreadable_copies_from_damaged_ones() {
     assert_eq!(check.unreadable.len(), 1);
     assert!(check.unreadable[0].starts_with("Documents/letter.txt: "));
     assert!(check.unreadable[0].to_lowercase().contains("permission"));
+}
+
+/// A split backup whose encrypted part cannot be moved leaves no plain part
+/// behind at the new place, and new encrypted content is removed again when
+/// the check fails.
+#[test]
+fn failed_move_of_a_split_backup_leaves_nothing_behind() {
+    use super::manage;
+    let (tmp, _source, mut config) = setup();
+    let key = test_vault(&config.destination, "secret");
+    config.encryption.enabled = true;
+    config.encryption.scope = crate::config::EncryptionScope::Selected;
+    config.sources[0].encrypt_paths = vec!["photos".into()];
+    run(&plan(&config, Some(&key)), Some(&key));
+    let listed = snapshots::list(&config.destination, Some(&key)).unwrap();
+    let cancel = CancelToken::default();
+
+    // Another vault there: the plain part is copied first, then this fails.
+    let other = tmp.path().join("Other vault");
+    test_vault(&other, "different");
+    let before = list_all_files(&other);
+    assert!(manage::transfer(&listed[0], &other, Some(&key), &cancel, &mut quiet()).is_err());
+    assert_eq!(list_all_files(&other), before);
+    assert!(!other.join(&listed[0].id).exists());
+
+    // Damaged content at the source: copied, fails the check, removed.
+    let blobs = vault::vault_dir(&config.destination).join(vault::BLOB_DIR);
+    for blob in list_all_files(&blobs) {
+        let mut bytes = fs::read(&blob).unwrap();
+        let last = bytes.len() - 1;
+        bytes[last] ^= 0x55;
+        fs::write(&blob, bytes).unwrap();
+    }
+    let other = tmp.path().join("Empty place");
+    assert!(manage::transfer(&listed[0], &other, Some(&key), &cancel, &mut quiet()).is_err());
+    assert!(!other.join(&listed[0].id).exists());
+    assert!(list_all_files(&vault::vault_dir(&other).join(vault::BLOB_DIR)).is_empty());
+    assert!(config.destination.join(&listed[0].id).is_dir());
+}
+
+/// A link (or a pipe) put where a file was after the preview is not followed.
+#[cfg(unix)]
+#[test]
+fn a_link_put_in_place_of_a_file_is_not_followed() {
+    use std::os::unix::fs::symlink;
+    for encrypted in [false, true] {
+        let (tmp, source, mut config) = setup();
+        let key = test_vault(&config.destination, "secret");
+        config.encryption.enabled = encrypted;
+        let key = encrypted.then_some(&key);
+        let outside = tmp.path().join("outside.txt");
+        write(&outside, "not part of the backup");
+
+        let planned = plan(&config, key);
+        let letter = source.join("letter.txt");
+        fs::remove_file(&letter).unwrap();
+        symlink(&outside, &letter).unwrap();
+        let report = run(&planned, key);
+        assert_eq!(report.header.stats.files, 1, "only the photo");
+        assert!(
+            report.warnings.iter().any(|w| w.contains("letter.txt")),
+            "{:?}",
+            report.warnings
+        );
+
+        // The copy itself does not follow a link either (swap after the check).
+        let cancel = CancelToken::default();
+        let copy = tmp.path().join("copy");
+        let copied = super::fsops::copy_source(&letter, &copy, &cancel, &mut |_| {});
+        assert!(copied.is_err() && !copy.exists());
+        if let Some(key) = key {
+            let stored = super::fsops::encrypt_into_vault(
+                key,
+                &config.destination,
+                &letter,
+                &cancel,
+                &mut |_| {},
+            );
+            assert!(stored.is_err());
+        }
+    }
 }

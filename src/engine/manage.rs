@@ -423,41 +423,37 @@ pub fn transfer(
             .at("could not prepare", target)?
             .ok_or(EngineError::AlreadyRunning)?;
         let new_dir = target.join(&snapshot.id);
-        if new_dir.exists() {
+        if fs_entry_exists(&new_dir) {
             return Err(EngineError::io(
                 format!("{} already exists", new_dir.display()),
                 std::io::Error::from(std::io::ErrorKind::AlreadyExists),
             ));
         }
-        let result = copy_parts(snapshot, target, key, cancel, on_progress, &mut report);
-        if result.is_err()
-            && new_dir.is_dir()
-            && !new_dir.join(META_DIR).join(HEADER_FILE).is_file()
-        {
-            // Our own half-copied folder; nothing of the user's is in it.
-            let _ = fsops::remove_dir_all(&new_dir);
+        let mut new_blobs = Vec::new();
+        let result = copy_parts(
+            snapshot,
+            target,
+            key,
+            cancel,
+            on_progress,
+            &mut report,
+            &mut new_blobs,
+        )
+        .and_then(|()| check_copy(snapshot, target, key, cancel));
+        if result.is_err() {
+            // The original is untouched. Only what this move created goes: the
+            // backup folder did not exist before, and no other backup refers
+            // to the new content while the destination is locked.
+            if new_dir.is_dir()
+                && let Err(err) = fsops::remove_dir_all(&new_dir)
+            {
+                tracing::warn!("could not remove {}: {err}", new_dir.display());
+            }
+            for blob in &new_blobs {
+                let _ = fsops::remove_file(blob);
+            }
         }
         result?;
-
-        // The old copy goes only after every file at the new place has been
-        // read again and matched its checksum.
-        let moved = snapshots::list(target, key)?
-            .into_iter()
-            .find(|s| s.id == snapshot.id)
-            .ok_or_else(|| EngineError::SnapshotNotFound(snapshot.id.clone()))?;
-        let check = super::verify::verify(&moved, key, false, cancel, &mut |_| {})?;
-        if !check.is_ok() {
-            return Err(EngineError::io(
-                format!(
-                    "the copy at {} is not complete ({} damaged, {} missing, {} not readable); the backup stays where it was",
-                    target.display(),
-                    check.damaged.len(),
-                    check.missing.len(),
-                    check.unreadable.len()
-                ),
-                std::io::Error::from(std::io::ErrorKind::InvalidData),
-            ));
-        }
     }
 
     report.delete = delete(
@@ -476,6 +472,41 @@ pub fn transfer(
     Ok(report)
 }
 
+fn fs_entry_exists(path: &Path) -> bool {
+    path.symlink_metadata().is_ok()
+}
+
+/// The old copy goes only after every file at the new place has been read
+/// again and matched its checksum.
+fn check_copy(
+    snapshot: &SnapshotInfo,
+    target: &Path,
+    key: Option<&VaultKey>,
+    cancel: &CancelToken,
+) -> EngineResult<()> {
+    let moved = snapshots::list(target, key)?
+        .into_iter()
+        .find(|s| s.id == snapshot.id)
+        .ok_or_else(|| EngineError::SnapshotNotFound(snapshot.id.clone()))?;
+    let check = super::verify::verify(&moved, key, false, cancel, &mut |_| {})?;
+    if check.cancelled {
+        return Err(EngineError::Cancelled);
+    }
+    if !check.is_ok() {
+        return Err(EngineError::io(
+            format!(
+                "the copy at {} is not complete ({} damaged, {} missing, {} not readable); the backup stays where it was",
+                target.display(),
+                check.damaged.len(),
+                check.missing.len(),
+                check.unreadable.len()
+            ),
+            std::io::Error::from(std::io::ErrorKind::InvalidData),
+        ));
+    }
+    Ok(())
+}
+
 fn copy_parts(
     snapshot: &SnapshotInfo,
     target: &Path,
@@ -483,6 +514,7 @@ fn copy_parts(
     cancel: &CancelToken,
     on_progress: &mut dyn FnMut(&Progress),
     report: &mut TransferReport,
+    new_blobs: &mut Vec<PathBuf>,
 ) -> EngineResult<()> {
     let source_destination = snapshot.destination();
     let parts = snapshots::load_parts(snapshot, key)?;
@@ -597,6 +629,7 @@ fn copy_parts(
                             reporter.maybe(&progress);
                         })
                         .map_err(|e| copy_error("could not copy", &src, e))?;
+                        new_blobs.push(dst);
                     }
                 }
                 fsops::copy_hashed(&file, &new_file, None, cancel, &mut |_| {})

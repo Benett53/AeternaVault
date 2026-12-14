@@ -465,16 +465,27 @@ pub fn process_running(pid: u32) -> Option<bool> {
 }
 
 pub fn computer_name() -> String {
-    if let Ok(name) = std::env::var("COMPUTERNAME") {
-        return name;
-    }
-    if let Ok(name) = std::env::var("HOSTNAME") {
-        return name;
-    }
-    std::fs::read_to_string("/etc/hostname")
-        .map(|n| n.trim().to_string())
-        .ok()
-        .filter(|n| !n.is_empty())
+    pick_computer_name(
+        std::env::var("COMPUTERNAME").ok(),
+        std::fs::read_to_string("/etc/hostname").ok(),
+        std::env::var("HOSTNAME").ok(),
+    )
+}
+
+/// `HOSTNAME` comes last: a terminal may export it while a timer or the
+/// desktop does not, and both must report the same computer.
+fn pick_computer_name(
+    computername: Option<String>,
+    hostname_file: Option<String>,
+    hostname_env: Option<String>,
+) -> String {
+    computername
+        .or_else(|| {
+            hostname_file
+                .map(|n| n.trim().to_string())
+                .filter(|n| !n.is_empty())
+        })
+        .or(hostname_env)
         .unwrap_or_else(|| "computer".to_string())
 }
 
@@ -557,5 +568,25 @@ mod tests {
         );
         let leftovers = std::fs::read_dir(tmp.path()).unwrap().count();
         assert_eq!(leftovers, 3, "no temporary file left behind");
+    }
+}
+
+#[cfg(test)]
+mod computer_name_tests {
+    use super::pick_computer_name;
+
+    #[test]
+    fn the_host_name_file_wins_over_an_exported_variable() {
+        let some = |s: &str| Some(s.to_string());
+        assert_eq!(
+            pick_computer_name(some("PC"), some("file\n"), some("env")),
+            "PC"
+        );
+        assert_eq!(
+            pick_computer_name(None, some("file\n"), some("env")),
+            "file"
+        );
+        assert_eq!(pick_computer_name(None, some("\n"), some("env")), "env");
+        assert_eq!(pick_computer_name(None, None, None), "computer");
     }
 }

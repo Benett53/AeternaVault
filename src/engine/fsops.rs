@@ -185,8 +185,65 @@ pub fn copy_hashed(
     cancel: &CancelToken,
     on_bytes: &mut dyn FnMut(u64),
 ) -> Result<String, CopyError> {
+    copy_from(|| File::open(src), dst, expected, cancel, on_bytes)
+}
+
+/// `copy_hashed` for a file of a folder being backed up (see `open_source`).
+pub fn copy_source(
+    src: &Path,
+    dst: &Path,
+    cancel: &CancelToken,
+    on_bytes: &mut dyn FnMut(u64),
+) -> Result<String, CopyError> {
+    copy_from(|| open_source(src), dst, None, cancel, on_bytes)
+}
+
+/// Opens a file to back up. It was a file when it was scanned; if a link (or a
+/// pipe) has taken its place since, it is not followed (and not waited for).
+/// Folders above it are not checked.
+fn open_source(path: &Path) -> io::Result<File> {
+    let mut options = OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(
+        &mut options,
+        libc::O_NOFOLLOW | libc::O_NONBLOCK,
+    );
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+        options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
+    }
+    let file = options.open(path).map_err(|err| {
+        #[cfg(unix)]
+        if err.raw_os_error() == Some(libc::ELOOP) {
+            return io::Error::other("it is a link now; links are not followed");
+        }
+        err
+    })?;
+    let meta = file.metadata()?;
+    if !meta.is_file() {
+        return Err(io::Error::other("not a file any more"));
+    }
+    // Windows: other reparse points (deduplicated or cloud files) are not
+    // links; they have to be opened the normal way to read their content.
+    #[cfg(windows)]
+    if is_link(&meta) {
+        return File::open(path);
+    }
+    Ok(file)
+}
+
+fn copy_from(
+    open: impl FnOnce() -> io::Result<File>,
+    dst: &Path,
+    expected: Option<&str>,
+    cancel: &CancelToken,
+    on_bytes: &mut dyn FnMut(u64),
+) -> Result<String, CopyError> {
     write_verified(dst, expected, |output| {
-        let mut input = File::open(src)?;
+        let mut input = open()?;
         let mut hasher = Sha256::new();
         let mut buffer = vec![0u8; BUFFER_SIZE];
         loop {
@@ -281,7 +338,7 @@ pub fn encrypt_into_vault(
         crypto::hex(&crypto::random_bytes::<8>())
     ));
     let result = (|| {
-        let mut input = BufReader::with_capacity(BUFFER_SIZE, File::open(src)?);
+        let mut input = BufReader::with_capacity(BUFFER_SIZE, open_source(src)?);
         let mut output = BufWriter::with_capacity(BUFFER_SIZE, create_new(&temp)?);
         let digest = key.encrypt_stream(&mut input, &mut output, cancel, on_bytes)?;
         output.flush()?;

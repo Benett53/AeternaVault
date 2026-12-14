@@ -27,7 +27,7 @@ aeternavault-cli notify test "IT"
 aeternavault-cli notify disable "IT"
 ```
 
-With `--passphrase-stdin`, the SMTP password is read from standard input instead of the command line.
+With `--passphrase-stdin`, the SMTP password or the token is read from standard input instead of the command line. The token can also come from the variable `AETERNAVAULT_NOTIFY_TOKEN`. A value on the command line is visible to other users in the process list.
 
 ## Rules and thresholds
 

@@ -211,7 +211,7 @@ pub fn run_backup(
 
         // Re-check the file: it may have changed since the preview.
         let read_path = reader.read_path(&src);
-        let meta = match std::fs::metadata(&read_path) {
+        let meta = match std::fs::symlink_metadata(&read_path) {
             Ok(meta) => meta,
             Err(err) => {
                 warnings[part].push(format!("{}: {err}", src.display()));
@@ -274,7 +274,7 @@ pub fn run_backup(
                             Ok((base.blob.clone(), base.sha256.clone()))
                         }
                     }
-                    None => fsops::copy_hashed(&read_path, &dst, None, cancel, &mut |n| {
+                    None => fsops::copy_source(&read_path, &dst, cancel, &mut |n| {
                         progress.bytes_done += n;
                         reporter.maybe(&progress);
                     })

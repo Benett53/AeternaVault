@@ -4,6 +4,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 ## [Unreleased]
 
+### Security
+
+- Backup: a link or pipe put where a file was after the preview is no longer followed or read.
+- `notify add` takes the token from `AETERNAVAULT_NOTIFY_TOKEN` or, with `--passphrase-stdin`, from standard input, so it does not appear in the process list.
+
+### Fixed
+
+- Window, timer and command line running at the same time can no longer lose each other's changes to `state.json`.
+- Moving a backup that fails or is cancelled before the original is deleted removes what it wrote at the new place, including the plain part of a partly encrypted backup.
+- The deletion preview no longer shows a date for the newest backup of a folder that is kept for that reason.
+- Linux: the computer name comes from `/etc/hostname` before the `HOSTNAME` variable, so backups made in a terminal and by the timer count as the same computer.
+
 ## [0.17.1] - 2026-12-13
 
 ### Security
