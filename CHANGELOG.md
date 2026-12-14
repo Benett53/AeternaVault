@@ -4,6 +4,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 ## [Unreleased]
 
+## [0.17.3] - 2026-12-14
+
 ### Changed
 
 - Debug and test builds list the personal folders of a new configuration switched off, unless `AETERNAVAULT_PROFILE_ROOT` or `AETERNAVAULT_REAL_SOURCES=1` is set. Release builds are unchanged.
