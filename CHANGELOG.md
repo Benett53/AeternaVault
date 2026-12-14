@@ -16,6 +16,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 - The deletion preview no longer shows a date for the newest backup of a folder that is kept for that reason.
 - Linux: the computer name comes from `/etc/hostname` before the `HOSTNAME` variable, so backups made in a terminal and by the timer count as the same computer.
 
+### Changed
+
+- Dependencies updated: `chrono` 0.4.46, `getrandom` 0.4.4, `minisign-verify` 0.3.2.
+
 ## [0.17.1] - 2026-12-13
 
 ### Security
