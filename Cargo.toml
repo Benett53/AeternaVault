@@ -1,4 +1,4 @@
-﻿[package]
+[package]
 name = "aeterna-vault"
 version = "0.17.3"
 edition = "2024"
@@ -128,7 +128,7 @@ winresource = "0.1.34"
 
 [dev-dependencies]
 # Interface tests; `wgpu` renders the README screenshots (see gui/tests.rs).
-egui_kittest = { version = "0.36.2", features = ["eframe", "wgpu"] }
+egui_kittest = { version = "0.37.0", features = ["eframe", "wgpu"] }
 tempfile = "3.27.0"
 # Certificates for the HTTPS tests.
 rcgen = { version = "0.14.11", default-features = false, features = ["ring", "pem", "crypto"] }
