@@ -1,4 +1,4 @@
-﻿[package]
+[package]
 name = "aeterna-vault"
 version = "0.17.3"
 edition = "2024"
@@ -39,7 +39,7 @@ glow = ["gui", "eframe/glow"]
 
 [dependencies]
 # GUI: immediate-mode, small, easy to theme. See docs/ARCHITECTURE.md for alternatives.
-eframe = { version = "0.36.2", default-features = false, features = ["accesskit", "default_fonts", "links", "x11", "wayland"], optional = true }
+eframe = { version = "0.37.0", default-features = false, features = ["accesskit", "default_fonts", "links", "x11", "wayland"], optional = true }
 # Native file and folder dialogs (Windows dialogs; XDG portal on Linux).
 rfd = { version = "0.17.2", default-features = false, features = ["xdg-portal"], optional = true }
 
