@@ -1,4 +1,4 @@
-﻿[package]
+[package]
 name = "aeterna-vault"
 version = "0.17.3"
 edition = "2024"
@@ -59,7 +59,7 @@ thiserror = "2.0.20"
 anyhow = "1.0.105"
 
 # Backup engine.
-walkdir = "2.5.1"
+walkdir = "3.1.1"
 globset = "0.4.22"
 sha2 = "0.11.3"
 chrono = { version = "0.4.45", default-features = false, features = ["clock", "serde", "std"] }
