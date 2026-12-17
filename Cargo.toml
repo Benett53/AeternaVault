@@ -1,4 +1,4 @@
-﻿[package]
+[package]
 name = "aeterna-vault"
 version = "0.17.3"
 edition = "2024"
@@ -97,7 +97,7 @@ sha1 = "0.11"
 ldap3 = { version = "0.12", default-features = false, features = ["sync", "tls-rustls-ring"] }
 # Country of an address for geoblocking, from a database the user downloads
 # (MaxMind GeoLite2 Country or DB-IP Lite, .mmdb). Read only, no network.
-maxminddb = "0.33"
+maxminddb = "0.34"
 rustls-native-certs = "0.8"
 # Details of the web certificate (issuer, validity, names); already used by ldap3.
 x509-parser = { version = "0.18", default-features = false }
