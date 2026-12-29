@@ -4,7 +4,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 ## [Unreleased]
 
-## [0.18.0] - 2026-12-29
+## [0.18.1] - 2026-12-30
+
+### Security
+
+- Updated zbus to 5.19.2 and zvariant to 5.15.2 to address RUSTSEC-2026-0724, RUSTSEC-2026-0740 and RUSTSEC-2026-0741.
 
 ### Added
 
