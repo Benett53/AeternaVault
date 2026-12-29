@@ -4,6 +4,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-29
+
 ### Added
 
 - Jobs can check one older backup every 30 days (`--verify-older`).
