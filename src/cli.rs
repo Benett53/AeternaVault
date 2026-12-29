@@ -321,6 +321,12 @@ pub struct JobSpec {
     /// Do not check the backup afterwards.
     #[arg(long, conflicts_with = "verify")]
     no_verify: bool,
+    /// Check one older backup of this job every 30 days.
+    #[arg(long)]
+    verify_older: bool,
+    /// Stop checking older backups.
+    #[arg(long, conflicts_with = "verify_older")]
+    no_verify_older: bool,
     /// Run this command before the backup (e.g. a database dump); `-` removes it.
     #[arg(long, value_name = "COMMAND")]
     before: Option<String>,
@@ -1286,6 +1292,9 @@ fn backup(ctx: &mut Ctx, full: bool, job: Option<String>) -> anyhow::Result<Outc
                 Lang::En.count(run.files),
                 bytes(run.bytes)
             );
+            if !run.message.is_empty() {
+                text += &format!("\n  {}", run.message);
+            }
             if let Some(report) = &report {
                 for warning in &report.warnings {
                     text += &format!("\n  note: {warning}");
@@ -1326,8 +1335,8 @@ struct BackupView {
     removal: Option<String>,
 }
 
-fn backup_views(ctx: &Ctx, list: &[SnapshotInfo]) -> Vec<BackupView> {
-    let removals = automatic::removal_dates(&ctx.config, list, &ctx.computer);
+fn backup_views(ctx: &Ctx, destination: &Path, list: &[SnapshotInfo]) -> Vec<BackupView> {
+    let removals = automatic::removal_dates(&ctx.config, destination, list, &ctx.computer);
     list.iter()
         .map(|s| {
             let stats = s.total_stats();
@@ -1378,7 +1387,7 @@ fn list(ctx: &mut Ctx, at: &At) -> anyhow::Result<Outcome> {
         ctx.remembered_key(&destination)
     };
     let list = snapshots::list(&destination, key.as_ref())?;
-    let views = backup_views(ctx, &list);
+    let views = backup_views(ctx, &destination, &list);
     ctx.print(&views, || {
         if views.is_empty() {
             return format!("No backups in {}", destination.display());
@@ -2097,6 +2106,7 @@ struct JobView {
     when: String,
     folders: String,
     verify_after: bool,
+    verify_older: bool,
     next: Option<String>,
     last: Option<String>,
     last_outcome: Option<AutomaticOutcome>,
@@ -2117,6 +2127,7 @@ fn job_views(ctx: &Ctx) -> Vec<JobView> {
                 when: automatic::when_text(s, Lang::En),
                 folders: automatic::scope_text(s, &ctx.config, Lang::En),
                 verify_after: s.verify_after,
+                verify_older: s.verify_older,
                 next: s
                     .enabled
                     .then(|| automatic::timing::next_occurrence(s, now))
@@ -2198,6 +2209,9 @@ fn apply_spec(config: &Config, schedule: &mut Schedule, spec: &JobSpec) -> anyho
     }
     if spec.verify {
         schedule.verify_after = true;
+    }
+    if spec.verify_older || spec.no_verify_older {
+        schedule.verify_older = spec.verify_older;
     }
     if spec.no_verify {
         schedule.verify_after = false;
@@ -2319,7 +2333,9 @@ fn job(ctx: &mut Ctx, command: JobCommand) -> anyhow::Result<Outcome> {
             };
             platform::systemd::upgrade();
             let runs = automatic::run_due(&ctx.paths, &ctx.config, key, boot_time());
-            let failed = runs.iter().any(|r| !r.outcome.is_success());
+            let failed = runs
+                .iter()
+                .any(|r| !r.outcome.is_success() || !r.problems.error.is_empty());
             ctx.print(&runs, || {
                 if runs.is_empty() {
                     return "No job is due.".into();

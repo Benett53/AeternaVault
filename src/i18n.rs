@@ -353,6 +353,14 @@ impl Lang {
 
     pub fn automatic_result(self, run: &crate::state::AutomaticRun) -> (bool, String) {
         use crate::state::AutomaticOutcome as O;
+        if matches!(
+            run.outcome,
+            O::CompleteWithNotes | O::Failed | O::Interrupted
+        ) && !run.problems.error.is_empty()
+            && run.files > 0
+        {
+            return (false, run.problems.error.clone());
+        }
         let when = self.relative_time(run.at.with_timezone(&Local));
         let ok = matches!(run.outcome, O::Complete | O::CompleteWithNotes);
         let text = match (self, run.outcome) {
@@ -1860,6 +1868,8 @@ pub struct Tr {
     pub explorer_menu: &'static str,
     pub explorer_menu_hint: &'static str,
     pub explorer_menu_label: &'static str,
+    pub verify_older: &'static str,
+    pub verify_older_hint: &'static str,
     pub verify_after: &'static str,
     pub verify_after_hint: &'static str,
     pub switch_to_black: &'static str,
@@ -2340,6 +2350,8 @@ pub static EN: Tr = Tr {
     explorer_menu: "Show “Back up with AeternaVault” when right-clicking a folder in Explorer",
     explorer_menu_hint: "The folder is added to the list of folders to back up. On Windows 11 the entry is under “Show more options”.",
     explorer_menu_label: "Back up with AeternaVault",
+    verify_older: "Check an older backup every 30 days",
+    verify_older_hint: "After a successful run, check one older backup of this job, starting with the oldest.",
     verify_after: "Check the backup afterwards",
     verify_after_hint: "Reads every file of the new backup again and compares it with its checksum. Takes about as long as reading the backup.",
     switch_to_black: "Switch to true black (OLED)",
@@ -2833,6 +2845,8 @@ pub static DE: Tr = Tr {
     explorer_menu: "„Mit AeternaVault sichern“ im Explorer-Kontextmenü von Ordnern anzeigen",
     explorer_menu_hint: "Der Ordner wird zur Liste der zu sichernden Ordner hinzugefügt. Unter Windows 11 steht der Eintrag unter „Weitere Optionen anzeigen“.",
     explorer_menu_label: "Mit AeternaVault sichern",
+    verify_older: "Alle 30 Tage eine ältere Sicherung prüfen",
+    verify_older_hint: "Nach einem erfolgreichen Lauf eine ältere Sicherung dieses Jobs prüfen, beginnend mit der ältesten.",
     verify_after: "Sicherung danach prüfen",
     verify_after_hint: "Liest jede Datei der neuen Sicherung erneut und vergleicht sie mit ihrer Prüfsumme. Dauert etwa so lange wie das Lesen der Sicherung.",
     switch_to_black: "Zu echtem Schwarz (OLED) wechseln",

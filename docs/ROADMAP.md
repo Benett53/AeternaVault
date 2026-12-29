@@ -5,7 +5,6 @@ Open items, roughly by value. None is promised.
 ## Next
 
 - **Volume Shadow Copy** on Windows for files that are in use (mail archives, browser databases). Needs administrator rights; the engine already reads through `platform::vss::FileReader`.
-- **Scheduled checks** of older backups, e.g. once a month.
 - **Restore single files** to their original place from the browse view.
 - **Notifications** when automatic backups could not run for a while.
 - **Recovery sheet**: a printable page with the recovery key and instructions.

@@ -319,6 +319,8 @@ fn job_with_its_own_encrypted_destination_takes_its_passphrase() {
         "day",
         "--name",
         "Nightly",
+        "--verify",
+        "--verify-older",
         "--destination",
         own.to_str().unwrap(),
     ]);
@@ -327,8 +329,22 @@ fn job_with_its_own_encrypted_destination_takes_its_passphrase() {
     assert_eq!(wrong.status.code(), Some(1));
     let output = env.run_with_secret(&["backup", "--job", "Nightly"], "the job's passphrase");
     assert_success(&["backup", "--job"], &output);
+    let second = env.run_with_secret(&["job", "run", "Nightly"], "the job's passphrase");
+    assert_success(&["job", "run"], &second);
+    // Two new backups and the first one again as the older copy.
+    let history = env.json(&["history"]);
+    assert_eq!(
+        history
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|row| row["event"] == "verified")
+            .count(),
+        3,
+        "{history}"
+    );
     let at_job = env.json(&["list", "--destination", own.to_str().unwrap()]);
-    assert_eq!(at_job.as_array().unwrap().len(), 1);
+    assert_eq!(at_job.as_array().unwrap().len(), 2);
     assert!(env.json(&["list"]).as_array().unwrap().is_empty());
 }
 
@@ -378,6 +394,8 @@ fn notification_names_the_destination_of_the_job() {
         "day",
         "--name",
         "Nightly",
+        "--verify",
+        "--verify-older",
         "--destination",
         own.to_str().unwrap(),
     ]);
@@ -419,4 +437,50 @@ fn notification_token_from_the_environment_or_standard_input() {
     let config = fs::read_to_string(env.path("home").join("config.toml")).unwrap();
     assert!(config.contains("token-from-env"), "{config}");
     assert!(config.contains("token-from-stdin"), "{config}");
+}
+
+#[test]
+fn older_checks_are_scoped_rotated_and_rate_limited() {
+    let env = Env::new();
+    let docs = add_documents(&env);
+    let other = env.json(&["job", "add", "--name", "Other"]);
+    env.json(&["job", "run", other["id"].as_str().unwrap()]);
+    let job = env.json(&["job", "add", "--name", "Archive", "--verify-older"]);
+    let id = job["id"].as_str().unwrap();
+    let args = ["job", "run", id];
+    let first = env.json(&args);
+    let state_path = env.path("home/state.json");
+    let state = || serde_json::from_slice::<Value>(&fs::read(&state_path).unwrap()).unwrap();
+    assert!(state()["schedules"][id]["older_checked_at"].is_null());
+    let first_id = first["backup"].as_str().unwrap();
+    let stored = all_files(&env.path("dest"))
+        .into_iter()
+        .find(|p| p.ends_with("letter.txt") && p.iter().any(|part| part == first_id))
+        .unwrap();
+    write(&docs.join("letter.txt"), "A different and longer letter.");
+    fs::remove_file(stored).unwrap();
+    let output = env.run(&["--json", "job", "run", id]);
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    let result = parse(&output);
+    assert!(
+        result["message"].as_str().unwrap().contains(first_id),
+        "{result}"
+    );
+    let checked = state()["schedules"][id].clone();
+    assert!(checked["older_checked_at"].is_string());
+    env.json(&args);
+    assert_eq!(
+        state()["schedules"][id]["older_checked_at"],
+        checked["older_checked_at"]
+    );
+    let mut due = state();
+    due["schedules"][id]["older_checked_at"] = "2001-01-01T00:00:00Z".into();
+    fs::write(&state_path, serde_json::to_vec(&due).unwrap()).unwrap();
+    env.json(&args);
+    assert_ne!(
+        state()["schedules"][id]["older_cursor"],
+        checked["older_cursor"]
+    );
+    env.ok(&["job", "edit", id, "--no-verify-older"]);
+    assert_eq!(env.json(&["job", "list"])[1]["verify_older"], false);
 }

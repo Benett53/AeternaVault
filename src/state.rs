@@ -119,6 +119,11 @@ pub struct ScheduleState {
     /// Last run that completed (with or without notes).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_success: Option<DateTime<Utc>>,
+    /// Completion time and creation time of the last older backup checked.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub older_checked_at: Option<DateTime<Utc>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub older_cursor: Option<DateTime<Utc>>,
     /// Last alert that this schedule is overdue.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub overdue_alerted: Option<DateTime<Utc>>,

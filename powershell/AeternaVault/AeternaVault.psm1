@@ -460,6 +460,7 @@ function ConvertTo-AVJobArgument {
     if ($Bound.ContainsKey('AllFolders') -and $Bound.AllFolders) { $a.Add('--all-folders') }
     if ($Bound.ContainsKey('Name')) { $a.Add('--name'); $a.Add($Bound.Name) }
     if ($Bound.ContainsKey('NoCatchUp') -and $Bound.NoCatchUp) { $a.Add('--no-catch-up') }
+    if ($Bound.ContainsKey('VerifyOlder')) { if ($Bound.VerifyOlder) { $a.Add('--verify-older') } else { $a.Add('--no-verify-older') } }
     if ($Bound.ContainsKey('Verify')) { if ($Bound.Verify) { $a.Add('--verify') } else { $a.Add('--no-verify') } }
     if ($Bound.ContainsKey('Destination')) { $a.Add('--destination'); $a.Add($(if ($Bound.Destination) { $Bound.Destination } else { '-' })) }
     if ($Bound.ContainsKey('Before')) { $a.Add('--before'); $a.Add($(if ($Bound.Before) { $Bound.Before } else { '-' })) }
@@ -486,6 +487,7 @@ function New-AVJob {
         [string]$Name,
         [switch]$NoCatchUp,
         [switch]$Verify,
+        [switch]$VerifyOlder,
         # Back up to this folder instead of the general destination.
         [string]$Destination,
         # A command run before the backup, e.g. pg_dump into a backed-up folder.
@@ -513,6 +515,7 @@ function Set-AVJob {
         [string]$Name,
         [switch]$NoCatchUp,
         [bool]$Verify,
+        [bool]$VerifyOlder,
         [string]$Destination,
         [string]$Before
     )

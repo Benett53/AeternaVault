@@ -261,6 +261,9 @@ pub struct Schedule {
     /// Read the new backup again afterwards and compare every file with its checksum.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub verify_after: bool,
+    /// Rotate through older backups of this job, one every 30 days.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub verify_older: bool,
 }
 
 impl Default for Schedule {
@@ -280,11 +283,19 @@ impl Default for Schedule {
             destination: None,
             before_command: String::new(),
             verify_after: false,
+            verify_older: false,
         }
     }
 }
 
 impl Schedule {
+    pub fn effective_destination<'a>(&'a self, general: &'a Path) -> &'a Path {
+        self.destination
+            .as_deref()
+            .filter(|d| !d.as_os_str().is_empty())
+            .unwrap_or(general)
+    }
+
     pub fn new_id() -> String {
         crate::engine::crypto::hex(&crate::engine::crypto::random_bytes::<4>())
     }
@@ -920,13 +931,7 @@ impl Config {
     /// The configuration as one schedule sees it: only its folders.
     pub fn for_schedule(&self, schedule: &Schedule) -> Config {
         let mut config = self.clone();
-        if let Some(destination) = schedule
-            .destination
-            .as_ref()
-            .filter(|d| !d.as_os_str().is_empty())
-        {
-            config.destination = destination.clone();
-        }
+        config.destination = schedule.effective_destination(&self.destination).to_owned();
         let name = schedule.name.trim();
         config.backup_label = (!name.is_empty()).then(|| name.to_string());
         config.backup_job = Some(schedule.id.clone());

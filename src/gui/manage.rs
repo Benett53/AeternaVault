@@ -298,6 +298,8 @@ impl AeternaApp {
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         format!("{:?}", self.config.retention).hash(&mut hasher);
         format!("{:?}", self.config.schedules).hash(&mut hasher);
+        self.config.destination.hash(&mut hasher);
+        self.config.jobs_on().hash(&mut hasher);
         today.hash(&mut hasher);
         for s in self.all_snapshots() {
             s.qualified_id().hash(&mut hasher);
@@ -310,7 +312,8 @@ impl AeternaApp {
             return forecast.clone();
         }
 
-        let (future, assumed_daily) = crate::automatic::future_backup_times(&self.config);
+        let (future, assumed_daily) =
+            crate::automatic::future_backup_times(&self.config, &self.config.destination);
         let removals = retention::forecast(
             self.all_snapshots(),
             &self.config.retention,

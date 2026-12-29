@@ -4,6 +4,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 ## [Unreleased]
 
+### Added
+
+- Jobs can check one older backup every 30 days (`--verify-older`).
+
+### Fixed
+
+- A failed or cancelled check of a new backup no longer counts as a successful job.
+- An unavailable destination is reported separately for each job.
+- Retention forecasts use only active jobs for the displayed destination.
+
 ## [0.17.3] - 2026-12-14
 
 ### Changed

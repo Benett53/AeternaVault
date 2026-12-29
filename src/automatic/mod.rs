@@ -227,6 +227,14 @@ pub fn job_label(schedule: Option<&Schedule>, config: &Config, lang: Lang) -> St
     }
 }
 
+fn repeated_outage(state: &state::State, job: Option<&str>, outcome: AutomaticOutcome) -> bool {
+    outcome == AutomaticOutcome::DestinationUnavailable
+        && job
+            .and_then(|id| state.schedules.get(id))
+            .and_then(|entry| entry.last_run.as_ref())
+            .is_some_and(|last| last.outcome == outcome)
+}
+
 /// Runs one job (or, with `None`, everything that is ticked) without asking
 /// anything, checks the result if the job asks for it, and records the outcome
 /// in `state.json`, the activity history and the log. Used by the background
@@ -280,12 +288,22 @@ pub fn run_job(
         Ok(()) => run_unattended(paths, &run_config, key, &label, cancel, on_progress),
     };
     if let (Some(s), Some(report)) = (schedule, &report)
-        && s.verify_after
         && run.outcome.is_success()
-        && !cancel.is_cancelled()
+        && (s.verify_after || s.verify_older)
     {
         let key = key_for_destination(paths, &run_config, key_for_check.clone());
-        verified = check_backup(paths, &run_config, report, key.as_ref(), cancel, &mut run);
+        let checks = Checks {
+            paths,
+            config: &run_config,
+            key: key.as_ref(),
+            cancel,
+        };
+        if s.verify_after {
+            verified = checks.new_backup(&report.header.id, &mut run);
+        }
+        if verified && s.verify_older && !cancel.is_cancelled() {
+            verified = checks.older_backup(s, report, &mut run);
+        }
     }
     // Old backups are removed only after a backup that completed and, if the
     // job checks its backups, passed the check: the newest intact copy is
@@ -315,11 +333,7 @@ pub fn run_job(
     let schedule_id = schedule.map(|s| s.id.clone());
     let mut record = run.outcome != AutomaticOutcome::AlreadyRunning;
     state::State::update(&paths.config_file, |state| {
-        let repeated_skip = run.outcome == AutomaticOutcome::DestinationUnavailable
-            && state
-                .last_automatic
-                .as_ref()
-                .is_some_and(|last| last.outcome == run.outcome);
+        let repeated_skip = repeated_outage(state, schedule_id.as_deref(), run.outcome);
         // An unplugged drive is retried every few minutes; note it only once.
         record &= !repeated_skip;
         if !repeated_skip {
@@ -440,13 +454,20 @@ const FORECAST_MAX_BACKUPS: usize = 4000;
 /// Times of future backups by the switched-on jobs, oldest first. Without such
 /// jobs (or with "at start" jobs only), one backup a day is assumed; the flag
 /// says so.
-pub fn future_backup_times(config: &Config) -> (Vec<chrono::DateTime<Utc>>, bool) {
+pub fn future_backup_times(
+    config: &Config,
+    destination: &std::path::Path,
+) -> (Vec<chrono::DateTime<Utc>>, bool) {
     use chrono::{Duration, Local};
     let now = Local::now();
     let end = now + Duration::days(365 * FORECAST_YEARS);
     let mut times = Vec::new();
     let mut daily = false;
-    for schedule in config.schedules.iter().filter(|s| s.enabled) {
+    for schedule in config.schedules.iter().filter(|s| {
+        config.jobs_on()
+            && s.enabled
+            && crate::engine::paths_equal(s.effective_destination(&config.destination), destination)
+    }) {
         if schedule.frequency == Frequency::AtStart {
             daily = true;
             continue;
@@ -480,79 +501,19 @@ pub fn future_backup_times(config: &Config) -> (Vec<chrono::DateTime<Utc>>, bool
 /// When the retention rules will remove each backup (only while they are on).
 pub fn removal_dates(
     config: &Config,
+    destination: &std::path::Path,
     snapshots: &[crate::engine::snapshots::SnapshotInfo],
     computer: &str,
 ) -> Vec<(String, crate::engine::retention::Removal)> {
     if !config.retention.enabled {
         return Vec::new();
     }
-    let (future, _) = future_backup_times(config);
+    let (future, _) = future_backup_times(config, destination);
     crate::engine::retention::forecast(snapshots, &config.retention, computer, &future)
 }
 
-/// Reads the new backup again and compares every file with its checksum.
-/// Problems turn the run into "completed with notes".
-/// Whether the new backup passed its check.
-fn check_backup(
-    paths: &AppPaths,
-    config: &Config,
-    report: &BackupReport,
-    key: Option<&VaultKey>,
-    cancel: &CancelToken,
-    run: &mut AutomaticRun,
-) -> bool {
-    let Some(id) = report
-        .snapshot_dir
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-    else {
-        return false;
-    };
-    let computer = platform::computer_name();
-    let result = crate::engine::snapshots::find(&config.destination, &id, &computer, key).and_then(
-        |snapshot| crate::engine::verify::verify(&snapshot, key, false, cancel, &mut |_| {}),
-    );
-    match result {
-        Ok(check) if !check.cancelled => {
-            tracing::info!(
-                damaged = check.damaged.len(),
-                missing = check.missing.len(),
-                "backup checked: {id}"
-            );
-            crate::history::record(
-                &paths.config_file,
-                crate::history::Event::Verified {
-                    snapshot: id,
-                    files: check.files,
-                    damaged: check.damaged.len() as u64,
-                    missing: check.missing.len() as u64,
-                    unreadable: check.unreadable.len() as u64,
-                },
-            );
-            if !check.is_ok() {
-                run.outcome = AutomaticOutcome::CompleteWithNotes;
-                let check_message = format!(
-                    "the check found {} damaged, {} missing and {} unreadable files",
-                    check.damaged.len(),
-                    check.missing.len(),
-                    check.unreadable.len()
-                );
-                run.message = if run.message.is_empty() {
-                    check_message
-                } else {
-                    format!("{}; {check_message}", run.message)
-                };
-                run.problems.add_check(&check);
-            }
-            check.is_ok()
-        }
-        Ok(_) => false,
-        Err(err) => {
-            tracing::warn!("the backup could not be checked: {err}");
-            false
-        }
-    }
-}
+mod checks;
+use checks::Checks;
 
 /// The key for the destination of this run: the given one only if it opens
 /// this destination's vault, otherwise the one remembered for it. A job with

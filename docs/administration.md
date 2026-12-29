@@ -43,4 +43,8 @@ aeternavault-cli system background on
 
 `aeternavault-cli verify latest` reads every file again and compares it with its checksum; a job does the same after each backup with `--verify`. Test a restore regularly into a separate folder: `aeternavault-cli restore latest --to D:\RestoreTest --yes`.
 
+To check older copies, enable **Check an older backup every 30 days** in the job editor or run `aeternavault-cli job edit JOB --verify-older` (PowerShell: `Set-AVJob -Job JOB -VerifyOlder $true`). This is off by default. To turn it off, use `--no-verify-older`.
+
+After a successful run the job checks one readable older backup with the same job ID, computer and destination, starting with the oldest. Each subsequent check runs at the first successful opportunity after 30 days and advances to the next copy. A cancelled check remains due. Checks read the whole selected backup. Problems appear in the activity log and trigger the configured problem notifications. A failed check skips automatic cleanup for that run.
+
 Incremental backups reuse copies of unchanged files. Every 30 days (`aeternavault-cli config set advanced.health_check_days 30`, 0 = never) one backup reads all of them and stores a damaged copy again from the original (health check). That backup takes about as long as reading the whole backup once.

@@ -372,6 +372,8 @@ pub fn schedule_dialog(app: &mut AeternaApp, ui: &mut Ui) {
             widgets::switch(ui, &mut schedule.catch_up, t.catch_up);
             widgets::switch(ui, &mut schedule.verify_after, t.verify_after)
                 .on_hover_text(t.verify_after_hint);
+            widgets::switch(ui, &mut schedule.verify_older, t.verify_older)
+                .on_hover_text(t.verify_older_hint);
             ui.add_space(6.0);
             ui.horizontal(|ui| {
                 widgets::secondary_text(ui, t.job_destination);
